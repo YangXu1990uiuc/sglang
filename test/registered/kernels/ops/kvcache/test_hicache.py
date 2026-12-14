@@ -72,8 +72,9 @@ MHA_STAGED_WRITE_BACK_PAGE_COUNTS = sorted(
 
 @pytest.mark.parametrize("direction", ["d2h", "h2d"])
 @pytest.mark.parametrize("backend", ["direct", "kernel"])
+@pytest.mark.parametrize("has_token_origins", [False, True])
 @pytest.mark.skipif(not is_cuda(), reason="Uses a delayed CUDA producer stream")
-def test_unified_l2_waits_for_index_producer(direction, backend):
+def test_unified_l2_waits_for_index_producer(direction, backend, has_token_origins):
     publish(ServerArgs(model_path="dummy"), role="tokenizer")
     bundle = build_test_unified_pools(
         device=DEVICE,
@@ -93,6 +94,7 @@ def test_unified_l2_waits_for_index_producer(direction, backend):
         enable_memory_saver=False,
         need_sort=False,
         lazy_compaction=True,
+        has_token_origins=has_token_origins,
     )
     device_pool = bundle.token_to_kv_pool.layer_router.view("full")
     host_pool = UnifiedPageEnvelopeHostPool(
@@ -147,6 +149,11 @@ def test_unified_l2_waits_for_index_producer(direction, backend):
         else:
             assert torch.all(device_pages[last_page] == 33)
             assert torch.all(device_pages[first_page] == 0)
+            if has_token_origins:
+                assert torch.all(
+                    device_pool.token_origins[last_page].view(torch.uint8) == 33
+                )
+                assert torch.all(device_pool.token_origins[first_page] == 0)
     finally:
         producer.synchronize()
         host_pool.destroy()
